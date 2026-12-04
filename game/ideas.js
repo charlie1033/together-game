@@ -82,7 +82,7 @@
     $('ideaSend').textContent = posted ? '今天已經提過了，明天再來' : '送出';
     $('likeNote').textContent = me.banned ? '這個帳號已被停權。' :
       me.canLike ? '覺得哪則不錯就按讚。每晚 12 點從最多讚的意見裡挑改動。' :
-      `新帳號從 ${me.canLikeFrom} 起才能按讚（防止開分身刷讚）。`;
+      `新帳號要等到 ${me.canLikeFrom}（台灣時間）才能按讚，防止開分身刷讚。`;
   }
 
   async function loadList() {
@@ -97,6 +97,7 @@
       const row = el('div', 'idea-row');
       const txt = el('div', 'idea-text');
       txt.append(el('div', '', it.text), el('small', 'meta', `— ${it.nickname}${it.mine ? '（你）' : ''}`));
+      if (it.liked && !it.likedCounted) txt.append(el('small', 'meta warnline', '你的讚這次沒計入：同一個網路今天已經有 3 個帳號按過讚。'));
       const btn = el('button', 'like' + (it.liked ? ' on' : ''), `👍 ${it.likes}`);
       btn.setAttribute('aria-pressed', it.liked ? 'true' : 'false');
       btn.setAttribute('aria-label', `按讚，目前 ${it.likes} 個讚`);

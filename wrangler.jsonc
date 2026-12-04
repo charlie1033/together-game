@@ -17,7 +17,7 @@
     // Google 登入的用戶端 ID（公開資訊，不是密鑰）
     "GOOGLE_CLIENT_ID": "417505909147-vrfm6d4dn2922r630j55ighdepv7i2p1.apps.googleusercontent.com"
   },
-  // 每天台灣時間 01:00 清理過期登入、舊的鹽、30 天前的 IP 雜湊
-  "triggers": { "crons": ["0 17 * * *"] },
+  // 每天台灣時間 00:05 清理：過期登入、昨天的鹽、30 天前的 IP 雜湊
+  "triggers": { "crons": ["5 16 * * *"] },
   "observability": { "enabled": true }
 }

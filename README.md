@@ -58,3 +58,13 @@ npx wrangler d1 execute together-game --local --file worker/schema.sql
 
 - 晚上 12 點的自動流程（見 `docs/設計規格_v0.3.md` 第 14、15 節）
 - 停權的管理介面
+
+## 模擬
+
+假裝 3 個玩家連續 7 個晚上提意見，用真的檢查程式跑一遍：
+
+```bash
+node sim/run.js && node sim/build.js
+```
+
+結果在 `sim/site/`（`index.html` 是每天的變化，`play/` 可以玩每一天的版本）。

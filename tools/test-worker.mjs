@@ -3,7 +3,7 @@
 // 用法：node tools/test-worker.mjs
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import worker, { cleanup, taipeiDay } from '../worker/index.js';
+import worker, { cleanup, taipeiDay, ipKey } from '../worker/index.js';
 
 const SCHEMA = readFileSync(new URL('../worker/schema.sql', import.meta.url), 'utf8');
 const ORIGIN = 'https://game.test';
@@ -12,6 +12,7 @@ const CLIENT_ID = 'test-client.apps.googleusercontent.com';
 // ---------- 假 D1 ----------
 function makeD1() {
   const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');   // D1 預設會檢查外鍵
   db.exec(SCHEMA);
   const prepare = (sql) => {
     let params = [];
@@ -54,18 +55,19 @@ const goodPayload = (sub, extra) => ({ iss: 'https://accounts.google.com', aud: 
 const assetsHits = [];
 function makeEnv(db, jwks) {
   return {
-    DB: db, GOOGLE_CLIENT_ID: CLIENT_ID, TEST_JWKS: jwks,
+    DB: db, GOOGLE_CLIENT_ID: CLIENT_ID, TEST_JWKS: jwks, ALLOW_TEST_KEYS: 'yes',
     ASSETS: { fetch: async (req) => { assetsHits.push(new URL(req.url).pathname); return new Response('asset'); } },
   };
 }
 async function call(env, method, path, { body, cookie, origin = ORIGIN, ip = '1.2.3.4', contentType = 'application/json' } = {}) {
-  const headers = { 'cf-connecting-ip': ip };
+  const headers = {};
+  if (ip) headers['cf-connecting-ip'] = ip;
   if (origin) headers.origin = origin;
   if (cookie) headers.cookie = cookie;
   if (body !== undefined) headers['content-type'] = contentType;
   const res = await worker.fetch(new Request(ORIGIN + path, { method, headers, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), env);
   const setCookie = res.headers.get('set-cookie');
-  const sid = setCookie && /sid=([^;]*)/.exec(setCookie)[1];
+  const sid = setCookie && /__Host-sid=([^;]*)/.exec(setCookie)[1];
   let data = null; try { data = await res.json(); } catch { }
   return { status: res.status, data, sid, setCookie, headers: res.headers };
 }
@@ -115,25 +117,26 @@ check('壞掉的 JSON → 擋下', r.status === 401, r);
 const a = await loginAs('111');
 check('正常登入成功', a.status === 200 && a.data.loggedIn && /^[0-9a-f]{64}$/.test(a.sid), a);
 check('登入 cookie 是 HttpOnly、Secure、SameSite', /HttpOnly/.test(a.setCookie) && /Secure/.test(a.setCookie) && /SameSite=Lax/.test(a.setCookie), a.setCookie);
-check('預設暱稱不是真名', /^冒險者\d{4}$/.test(a.data.nickname), a.data);
+check('預設暱稱不是真名', /^冒險者\d{5}$/.test(a.data.nickname), a.data);
+check('登入 cookie 用 __Host- 開頭', /^__Host-sid=/.test(a.setCookie), a.setCookie);
 {
   const row = db.raw.prepare('SELECT * FROM users').get();
   check('資料庫沒有存 Email、名字', !JSON.stringify(row).includes('@') && Object.keys(row).join() === 'id,google_sub,nickname,created_at,banned', row);
   const ses = db.raw.prepare('SELECT token_hash FROM sessions').get();
   check('資料庫只存登入憑證的雜湊，不存原值', ses.token_hash !== a.sid, ses);
 }
-const A = `sid=${a.sid}`;
+const A = `__Host-sid=${a.sid}`;
 r = await call(env, 'GET', '/api/me', { cookie: A });
 check('帶 cookie 會認得是誰', r.data.loggedIn && r.data.canLike === false, r.data);
-r = await call(env, 'GET', '/api/me', { cookie: 'sid=' + 'f'.repeat(64) });
+r = await call(env, 'GET', '/api/me', { cookie: '__Host-sid=' + 'f'.repeat(64) });
 check('亂猜的 cookie → 當作沒登入', r.data.loggedIn === false, r.data);
-r = await call(env, 'GET', '/api/me', { cookie: "sid=' OR 1=1 --" });
+r = await call(env, 'GET', '/api/me', { cookie: "__Host-sid=' OR 1=1 --" });
 check('cookie 塞 SQL → 當作沒登入', r.data.loggedIn === false, r.data);
 
 const a2 = await loginAs('111');
 r = await call(env, 'GET', '/api/me', { cookie: A });
 check('同帳號在別處登入 → 舊的自動登出', r.data.loggedIn === false, r.data);
-const A2 = `sid=${a2.sid}`;
+const A2 = `__Host-sid=${a2.sid}`;
 
 // 意見
 r = await call(env, 'POST', '/api/ideas', { body: { text: '蝙蝠太煩了' } });
@@ -160,7 +163,7 @@ check('同一天第二則 → 擋下', r.status === 409, r);
 }
 
 // 按讚
-const b = await loginAs('222'); const B = `sid=${b.sid}`;
+const b = await loginAs('222'); const B = `__Host-sid=${b.sid}`;
 const ideaId = (await call(env, 'GET', '/api/ideas', { cookie: B })).data.ideas[0].id;
 r = await call(env, 'POST', `/api/ideas/${ideaId}/like`, { cookie: B });
 check('新帳號不能按讚', r.status === 403, r);
@@ -187,11 +190,45 @@ check('意見編號亂打 → 404', r.status === 404, r);
 // 同一個 IP 開很多帳號刷讚
 for (let i = 0; i < 5; i++) {
   const s = await loginAs('9' + i, { ip: '5.5.5.5' }); ageAccount('9' + i, 4);
-  await call(env, 'POST', `/api/ideas/${ideaId}/like`, { cookie: `sid=${s.sid}`, ip: '5.5.5.5' });
+  await call(env, 'POST', `/api/ideas/${ideaId}/like`, { cookie: `__Host-sid=${s.sid}`, ip: '5.5.5.5' });
 }
 r = await call(env, 'GET', '/api/ideas');
 check('同一 IP 5 個帳號按讚 → 只算 3 個', r.data.ideas[0].likes === 3, r.data.ideas[0]);
-check('不計票的讚有留下記錄給營運者看', db.raw.prepare('SELECT COUNT(*) AS n FROM likes WHERE counted = 0').get().n === 2);
+check('不計票的讚也有留下記錄給營運者看', db.raw.prepare('SELECT COUNT(*) AS n FROM likes WHERE idea_id = ?').get(ideaId).n === 5);
+{
+  const late = await loginAs('94', { ip: '5.5.5.5' });   // 第 5 個帳號
+  r = await call(env, 'GET', '/api/ideas', { cookie: `__Host-sid=${late.sid}` });
+  check('沒計票的人會知道自己的讚沒計入', r.data.ideas[0].liked === true && r.data.ideas[0].likedCounted === false, r.data.ideas[0]);
+  const first = await loginAs('90', { ip: '5.5.5.5' });
+  await call(env, 'DELETE', `/api/ideas/${ideaId}/like`, { cookie: `__Host-sid=${first.sid}`, ip: '5.5.5.5' });
+  r = await call(env, 'GET', '/api/ideas');
+  check('前面的人收回讚 → 名額讓出來，還是算 3 個', r.data.ideas[0].likes === 3, r.data.ideas[0]);
+}
+
+// 第二則意見，測 IPv6、同時按讚、沒有 IP
+const c = await loginAs('333'); ageAccount('333', 4);
+await call(env, 'POST', '/api/ideas', { body: { text: '想要會飛的蘑菇' }, cookie: `__Host-sid=${c.sid}` });
+const idea2 = (await call(env, 'GET', '/api/ideas')).data.ideas.find(i => i.text === '想要會飛的蘑菇').id;
+for (let i = 1; i <= 6; i++) {
+  const s = await loginAs('6' + i, { ip: `2001:db8:1:2::${i}` }); ageAccount('6' + i, 4);
+  await call(env, 'POST', `/api/ideas/${idea2}/like`, { cookie: `__Host-sid=${s.sid}`, ip: `2001:db8:1:2::${i}` });
+}
+r = await call(env, 'GET', '/api/ideas');
+check('IPv6 同一段（/64）換 6 個位址按讚 → 只算 3 個', r.data.ideas.find(i => i.id === idea2).likes === 3, r.data.ideas);
+{
+  const subs = ['71', '72', '73', '74', '75', '76'];
+  const ss = [];
+  for (const sub of subs) { ss.push(await loginAs(sub, { ip: '7.7.7.7' })); ageAccount(sub, 4); }
+  await Promise.all(ss.map(x => call(env, 'POST', `/api/ideas/${idea2}/like`, { cookie: `__Host-sid=${x.sid}`, ip: '7.7.7.7' })));
+  r = await call(env, 'GET', '/api/ideas');
+  check('同一 IP 6 個帳號「同時」按讚 → 還是只算 3 個', r.data.ideas.find(i => i.id === idea2).likes === 6, r.data.ideas);
+  const n = await loginAs('77', { ip: null }); ageAccount('77', 4);
+  await call(env, 'POST', `/api/ideas/${idea2}/like`, { cookie: `__Host-sid=${n.sid}`, ip: null });
+  r = await call(env, 'GET', '/api/ideas');
+  check('沒有 IP 的讚 → 不計票', r.data.ideas.find(i => i.id === idea2).likes === 6, r.data.ideas);
+}
+check('IPv6 只看前 64 位元', ipKey('2001:db8:1:2::1') === ipKey('2001:0db8:0001:0002:ffff:1:2:3') && ipKey('2001:db8:1:3::1') !== ipKey('2001:db8:1:2::1'));
+check('IPv4 原樣、IPv4 對應的 IPv6 當 IPv4', ipKey('1.2.3.4') === '1.2.3.4' && ipKey('::ffff:1.2.3.4') === '1.2.3.4');
 
 // 昨天的意見不能再按讚
 db.raw.prepare("INSERT INTO ideas (user_id, day, text, created_at) VALUES (1, '2000-01-01', '舊意見', 0)").run();
@@ -208,6 +245,15 @@ r = await call(env, 'PUT', '/api/me', { body: { nickname: '超級無敵長的暱
 check('暱稱超過 12 字 → 擋下', r.status === 400, r);
 r = await call(env, 'PUT', '/api/me', { body: { nickname: '小飛俠' }, cookie: B });
 check('正常暱稱 → 改好', r.status === 200 && r.data.nickname === '小飛俠', r);
+for (const nick of ['營運者', '管理員小明', '冒險者12345', '小明（你）', 'Admin']) {
+  r = await call(env, 'PUT', '/api/me', { body: { nickname: nick }, cookie: `__Host-sid=${c.sid}` });
+  check(`冒充用的暱稱「${nick}」→ 擋下`, r.status === 400, r);
+}
+r = await call(env, 'PUT', '/api/me', { body: { nickname: '小飛俠' }, cookie: `__Host-sid=${c.sid}` });
+check('跟別人一樣的暱稱 → 擋下', r.status === 409, r);
+await call(env, 'PUT', '/api/me', { body: { nickname: 'Bob' }, cookie: `__Host-sid=${c.sid}` });
+r = await call(env, 'PUT', '/api/me', { body: { nickname: 'bob' }, cookie: B });
+check('只差大小寫的暱稱 → 也算撞名', r.status === 409, r);
 
 // 停權
 db.raw.prepare("UPDATE users SET banned = 1 WHERE google_sub = '222'").run();
@@ -215,23 +261,75 @@ r = await call(env, 'POST', `/api/ideas/${ideaId}/like`, { cookie: B });
 check('停權帳號不能按讚', r.status === 403, r);
 r = await call(env, 'POST', '/api/ideas', { body: { text: '我要提意見' }, cookie: B });
 check('停權帳號不能提意見', r.status === 403, r);
+r = await call(env, 'PUT', '/api/me', { body: { nickname: '改名逃走' }, cookie: B });
+check('停權帳號不能改暱稱', r.status === 403, r);
+{
+  const bIdea = db.raw.prepare("INSERT INTO ideas (user_id, day, text, created_at) SELECT id, ?, '停權的人的意見', 0 FROM users WHERE google_sub = '222'").run(taipeiDay());
+  r = await call(env, 'GET', '/api/ideas');
+  check('停權帳號的意見不會出現在列表', r.data.ideas.every(i => i.text !== '停權的人的意見'), r.data);
+  r = await call(env, 'POST', `/api/ideas/${bIdea.lastInsertRowid}/like`, { cookie: `__Host-sid=${c.sid}` });
+  check('停權帳號的意見不能按讚', r.status === 404, r);
+}
+
+// 文字：全形英數字自動換成一般的；看起來像一般字的特殊字元擋掉
+{
+  const d = await loginAs('444');
+  r = await call(env, 'POST', '/api/ideas', { body: { text: '①號蝙蝠' }, cookie: `__Host-sid=${d.sid}` });
+  check('意見含 ① 這種特殊字元 → 擋下', r.status === 400, r);
+  r = await call(env, 'POST', '/api/ideas', { body: { text: '㍿'.repeat(30) }, cookie: `__Host-sid=${d.sid}` });
+  check('會被展開成好幾個字的字元 → 擋下', r.status === 400, r);
+  r = await call(env, 'POST', '/api/ideas', { body: { text: '０９１２/３４５/６７８' }, cookie: `__Host-sid=${d.sid}` });
+  check('全形數字電話用斜線隔開 → 擋下', r.status === 400, r);
+  r = await call(env, 'POST', '/api/ideas', { body: { text: '　ｈｐ加５　' }, cookie: `__Host-sid=${d.sid}` });
+  const stored = db.raw.prepare("SELECT text FROM ideas WHERE user_id = (SELECT id FROM users WHERE google_sub = '444')").get();
+  check('全形英數字和全形空白 → 換成一般的再存', r.status === 200 && stored && stored.text === 'hp加5', stored);
+}
+
+// 壞掉的憑證要回 401，不是 500
+{
+  const nullHeader = b64url('null') + '.' + b64url(JSON.stringify(goodPayload('1'))) + '.x';
+  r = await call(env, 'POST', '/api/login', { body: { credential: nullHeader } });
+  check('憑證標頭是 null → 401', r.status === 401, r);
+  const ecEnv = makeEnv(db, [{ kty: 'EC', kid: 'k1', crv: 'P-256', x: 'x', y: 'y' }]);
+  r = await call(ecEnv, 'POST', '/api/login', { body: { credential: await sign(key, goodPayload('1')) } });
+  check('不是 RSA 的金鑰 → 401', r.status === 401, r);
+  r = await call(env, 'POST', '/api/login', { body: JSON.stringify({ credential: 'a', pad: 'x'.repeat(9000) }) });
+  check('超過 8KB 的請求 → 不處理', r.status === 401, r);
+  const noFlag = makeEnv(db, [key.jwk]); delete noFlag.ALLOW_TEST_KEYS;
+  const origFetch = globalThis.fetch; let fetched = false;
+  globalThis.fetch = async () => { fetched = true; return new Response(JSON.stringify({ keys: [] }), { headers: { 'cache-control': 'max-age=60' } }); };
+  r = await call(noFlag, 'POST', '/api/login', { body: { credential: await sign(key, goodPayload('1')) } });
+  globalThis.fetch = origFetch;
+  check('沒有開測試旗標時，測試金鑰無效（改去問 Google）', r.status === 401 && fetched, r);
+}
 
 // 刪除帳號
 r = await call(env, 'DELETE', '/api/me', { cookie: A2, origin: 'https://evil.test' });
 check('從別的網站代刪帳號（CSRF）→ 擋下', r.status === 403, r);
 r = await call(env, 'DELETE', '/api/me', { cookie: A2 });
 check('刪除帳號', r.status === 200 && r.data.deleted, r);
+const deletedId = db.raw.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'users'").get().seq;
 check('帳號、意見、讚、登入記錄全部刪掉',
   db.raw.prepare("SELECT COUNT(*) AS n FROM users WHERE google_sub = '111'").get().n === 0 &&
   db.raw.prepare('SELECT COUNT(*) AS n FROM ideas WHERE user_id = 1').get().n === 0 &&
   db.raw.prepare('SELECT COUNT(*) AS n FROM likes WHERE idea_id = ?').get(ideaId).n === 0 &&
   db.raw.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = 1').get().n === 0);
+{
+  const n = await loginAs('555');
+  const id = db.raw.prepare("SELECT id FROM users WHERE google_sub = '555'").get().id;
+  check('新帳號不會拿到被刪掉帳號的編號', id > deletedId && id !== 1, { id, deletedId });
+  db.raw.prepare("INSERT INTO ideas (user_id, day, text, created_at) VALUES (?, '2000-01-03', '孤兒測試', 0)").run(id);
+  db.raw.prepare('DELETE FROM users WHERE id = ?').run(id);
+  check('直接刪帳號 → 資料庫也會連帶刪掉意見和登入', !db.raw.prepare("SELECT 1 FROM ideas WHERE text = '孤兒測試'").get() && !db.raw.prepare('SELECT 1 FROM sessions WHERE user_id = ?').get(id));
+}
 
 // 清理
 db.raw.prepare("INSERT INTO salts (day, salt) VALUES ('2000-01-01', 'old')").run();
+db.raw.prepare('INSERT OR IGNORE INTO salts (day, salt) VALUES (?, ?)').run(taipeiDay(Date.now() - 86400000), 'yesterday');
 db.raw.prepare("INSERT INTO ideas (user_id, day, text, created_at, ip_hash) VALUES (2, '2000-01-02', '很舊', 0, 'abc')").run();
 await cleanup(env);
 check('每天清理：舊的鹽刪掉', !db.raw.prepare("SELECT 1 FROM salts WHERE day = '2000-01-01'").get());
+check('每天清理：昨天的鹽也刪掉（只留今天的）', !db.raw.prepare('SELECT 1 FROM salts WHERE day = ?').get(taipeiDay(Date.now() - 86400000)));
 check('每天清理：30 天前的 IP 雜湊清空', db.raw.prepare("SELECT ip_hash FROM ideas WHERE day = '2000-01-02'").get().ip_hash === null);
 check('每天清理：今天的鹽還在', !!db.raw.prepare('SELECT 1 FROM salts WHERE day = ?').get(taipeiDay()));
 
