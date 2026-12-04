@@ -212,15 +212,10 @@
       const [dx, dy] = b.dataset.dir.split(',').map(Number); doAction({ type: 'move', dx, dy });
     });
     document.querySelector('[data-wait]').onclick = () => doAction({ type: 'wait' });
-    $('idea').addEventListener('input', () => {
-      const box = $('idea'), chars = [...box.value];
-      if (chars.length > 30) box.value = chars.slice(0, 30).join('');
-      $('ideaCount').textContent = Math.min(chars.length, 30);
-    });
 
     const KEYMAP = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
     window.addEventListener('keydown', (e) => {
-      if (e.target && e.target.tagName === 'TEXTAREA') return;
+      if (e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;   // 不搶瀏覽器快捷鍵
       const overOpen = $('m-over').classList.contains('open');
       if (e.key === 'Escape') { if (!overOpen) closeAll(); return; }

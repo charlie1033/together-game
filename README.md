@@ -7,13 +7,21 @@
 | 路徑 | 是什麼 | AI 能改嗎 |
 |---|---|---|
 | `game/index.html`、`game/app.js` | 網頁畫面 | 不能 |
+| `game/ideas.js` | 提意見：Google 登入、送出、按讚 | 不能 |
+| `game/privacy.html` | 隱私說明 | 不能 |
+| `game/_headers` | 安全標頭（CSP 等） | 不能 |
 | `game/engine.js` | 遊戲規則 | 不能 |
 | `game/config/game.json` | 怪物、道具、陷阱、數值 | **只有這個能改** |
 | `game/changelog.json` | 更新記錄 | 由流程寫入，要過檢查 |
 | `tools/limits.json` | 硬限制、圖示白名單、禁用詞 | 不能 |
+| `tools/textcheck.js` | 文字檢查（意見、暱稱、設定檔共用） | 不能 |
+| `worker/index.js` | 伺服器：登入、意見、按讚 | 不能 |
+| `worker/schema.sql` | 資料庫結構 | 不能 |
+| `wrangler.jsonc` | Cloudflare 設定 | 不能 |
 | `tools/validate.js` | 第三關：程式檢查 | 不能 |
 | `tools/bot.js` | 自動玩家（模擬用） | 不能 |
-| `tools/test-validate.js` | 攻擊測試 | 不能 |
+| `tools/test-validate.js` | 設定檔攻擊測試 | 不能 |
+| `tools/test-worker.mjs` | 伺服器攻擊測試 | 不能 |
 | `docs/` | 設計規格書 | 不能 |
 
 ## 常用指令
@@ -30,15 +38,23 @@ node tools/validate.js 新的game.json game/config/game.json --changelog game/ch
 node tools/test-validate.js
 ```
 
-本機開來玩（要用網頁伺服器，直接雙擊 index.html 讀不到設定檔）：
-
 ```bash
-cd game && python3 -m http.server 8000
+node --no-warnings tools/test-worker.mjs
 ```
 
-## 上線前還要做
+本機開來玩（含伺服器，用本機的假資料庫）：
 
-- 主機上加安全標頭：`Content-Security-Policy: frame-ancestors 'none'`
-- Google 登入、意見、按讚的伺服器
-- 晚上 12 點的自動流程
-- 隱私權政策
+```bash
+npx wrangler dev
+```
+
+第一次要先建本機資料庫：
+
+```bash
+npx wrangler d1 execute together-game --local --file worker/schema.sql
+```
+
+## 還沒做
+
+- 晚上 12 點的自動流程（見 `docs/設計規格_v0.3.md` 第 14、15 節）
+- 停權的管理介面
