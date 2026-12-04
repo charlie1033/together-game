@@ -1,0 +1,65 @@
+{
+  "_說明": "硬限制。AI 沒有這個資料夾的寫入權限，只有營運者能改。validate.js 用它檢查每晚的新設定檔。",
+  "lockedTitle": "一起做遊戲",
+  "idPattern": "^[a-z][a-z0-9_]{1,19}$",
+  "text": { "nameMax": 8, "descMax": 30, "longTextMax": 60, "changelogMax": 60, "nicknameMax": 12 },
+  "player": {
+    "hp": [10, 60], "atk": [1, 10], "def": [0, 5], "invSize": [3, 8],
+    "levelUp": { "xpPerLevel": [5, 40], "hp": [0, 10], "atk": [0, 3], "def": [0, 2] }
+  },
+  "monster": { "hp": [1, 80], "atk": [0, 15], "def": [0, 8], "xp": [0, 50], "weight": [1, 100] },
+  "boss": { "hp": [30, 300], "atk": [3, 25], "def": [0, 10], "xp": [0, 200] },
+  "behaviors": ["chase", "wander", "sleeper", "coward", "guard"],
+  "abilities": {
+    "poison": [1, 4], "lifesteal": [10, 100], "regen": [1, 5], "thorns": [1, 5],
+    "explode": [1, 15], "split": [1, 2], "fast": [1, 1]
+  },
+  "maxAbilitiesPerMonster": 2,
+  "itemUses": ["instant", "carry"],
+  "itemWeight": [1, 100],
+  "effects": {
+    "heal": [1, 60], "maxHp": [1, 10], "atk": [1, 3], "def": [1, 2], "xp": [1, 30],
+    "cure": [1, 1], "bomb": [1, 30], "teleport": [1, 1]
+  },
+  "carryOnlyEffects": ["bomb", "teleport"],
+  "maxEffectsPerItem": 2,
+  "trap": { "value": [1, 15], "perFloor": [0, 3], "effects": ["damage", "heal", "poison", "teleport"] },
+  "floors": {
+    "count": [3, 8], "width": [24, 40], "height": [16, 26], "roomsMin": [3, 7], "roomsMax": [4, 9],
+    "monstersPerFloor": [1, 10], "itemsPerFloor": [1, 8], "sight": [3, 8]
+  },
+  "counts": { "monsters": [3, 30], "items": [2, 20], "traps": [0, 8] },
+  "nightly": { "maxAdded": 3, "maxRemoved": 1, "maxTouched": 6, "maxFieldsPerEntity": 3, "maxRelativeChange": 0.5, "minAbsoluteStep": 2 },
+  "simulation": { "runs": 200, "turnLimit": 4000, "winRate": [0.2, 0.9], "maxStuckRate": 0.02, "warnWinRateShift": 0.2 },
+  "icons": [
+    "🧙", "🧝", "🦸", "🧚", "🥷",
+    "🐀", "🦇", "🐌", "🕷️", "🍄", "🦔", "🦠", "💀", "👻", "🐍", "🦂", "🐸", "🐢", "🦎", "🐙", "🦑",
+    "🐺", "🦊", "🐗", "🐻", "🐲", "🐉", "👹", "👺", "🤖", "👾", "🧟", "🦴", "🪲", "🐛", "🐝", "🦟",
+    "🐜", "🦀", "🐊", "🦖", "🦕", "🐟", "🐡", "🦈", "🐧", "🐔", "🦆", "🦉", "🐦", "🐱", "🐶", "🐰",
+    "🐹", "🐭", "🐷", "🐮", "🐵", "🦍", "🐘", "🦏", "🦛", "🌵", "🌳", "🍂", "🪨", "🔥", "💧", "⚡",
+    "❄️", "🌪️", "⭐", "🌙",
+    "🍎", "🍞", "🧀", "🍖", "🍙", "🍡", "🍵", "🧪", "💊", "🗡️", "🛡️", "🏹", "🪓", "🔨", "💣",
+    "🌀", "📜", "🔮", "💎", "🪙", "👑", "❤️", "💙", "💚", "💛", "🌿", "🍀", "🔑", "🧲", "🕯️", "🪄",
+    "🔺", "⛲", "☁️", "🌋", "🪤", "🕸️", "🧊"
+  ],
+  "blockedWords": [
+    "皮卡丘", "寶可夢", "神奇寶貝", "瑪利歐", "馬力歐", "路易吉", "庫巴", "林克", "薩爾達", "耀西",
+    "哆啦", "多啦", "小叮噹", "大雄", "米老鼠", "米奇", "唐老鴨", "史努比", "凱蒂貓", "海綿寶寶",
+    "派大星", "鬼滅", "炭治郎", "禰豆子", "航海王", "海賊王", "魯夫", "七龍珠", "悟空", "火影",
+    "鳴人", "柯南", "蠟筆小新", "小新", "蜘蛛人", "鋼鐵人", "美國隊長", "蝙蝠俠", "超人", "哈利波特",
+    "佛地魔", "星際大戰", "絕地", "史瑞克", "艾莎", "麥塊", "當個創世神", "苦力怕", "胖丁", "伊布",
+    "麥當勞", "肯德基", "星巴克", "可口可樂", "迪士尼", "漫威", "任天堂", "索尼", "蘋果電腦",
+    "習近平", "毛澤東", "蔣介石", "蔡英文", "賴清德", "柯文哲", "川普", "拜登", "希特勒",
+    "共產黨", "民進黨", "國民黨", "民眾黨", "台獨", "支那",
+    "靠北", "機掰", "幹你", "操你", "智障", "白癡", "去死",
+    "宝可梦", "精灵宝可梦", "神奇宝贝", "马力欧", "马里奥", "瑪莉歐", "瑪麗歐", "玛利欧", "路易吉", "林克", "塞尔达",
+    "多啦a梦", "哆啦a梦", "叮当", "米老鼠", "史努比", "凯蒂猫", "海绵宝宝", "派大星", "鬼灭", "炭治郎",
+    "海贼王", "路飞", "龙珠", "鸣人", "蜡笔小新", "蜘蛛侠", "钢铁侠", "美国队长", "蝙蝠侠", "哈利波特", "伏地魔",
+    "星球大战", "我的世界", "苦力怕", "麦当劳", "肯德基", "星巴克", "可口可乐", "迪士尼", "漫威", "任天堂",
+    "习近平", "毛泽东", "蒋介石", "赖清德", "特朗普", "川普", "共产党", "民进党", "国民党", "民众党", "台独",
+    "pikachu", "pokemon", "mario", "luigi", "zelda", "doraemon", "mickey", "snoopy", "hellokitty", "spongebob",
+    "naruto", "goku", "onepiece", "spiderman", "ironman", "batman", "superman", "harrypotter", "voldemort",
+    "starwars", "minecraft", "creeper", "mcdonald", "starbucks", "cocacola", "disney", "marvel", "nintendo",
+    "trump", "biden", "hitler", "xijinping", "fuck", "shit", "bitch"
+  ]
+}
