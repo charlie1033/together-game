@@ -3,7 +3,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { validate, validateChangelog } = require('./validate.js');
+const { validate, validateChangelog, validateWishlist } = require('./validate.js');
 const Engine = require('../game/engine.js');
 
 const BASE = JSON.parse(fs.readFileSync(path.join(__dirname, '../game/config/game.json'), 'utf8'));
@@ -154,6 +154,27 @@ for (const [label, log, expect] of LOG_CASES) {
   const ok = s.over && s.won;
   ok ? pass++ : fail++;
   console.log(`${ok ? '✅' : '❌'} 引擎：打倒會爆炸、有刺的魔王 → ${s.won ? '贏' : '輸'}`);
+}
+
+// 跟第 1 天比、靠近門檻加跑、許願池
+{
+  const t = (label, ok, detail) => { ok ? pass++ : fail++; console.log(`${ok ? '✅' : '❌'} ${label}${!ok && detail !== undefined ? '　→ ' + JSON.stringify(detail) : ''}`); };
+  const o = clone(); o.player.hp = 34; o.player.atk = 4;
+  const n = clone(); n.player.hp = 36; n.player.atk = 4;
+  let r = validate(n, o);
+  t('一點一點變簡單：跟昨天比沒事，但跟第 1 天比差超過 15 個百分點 → 提醒', r.ok && r.warnings.some(w => w.includes('跟第 1 天比')), r);
+  const o2 = clone(); o2.boss.hp = 68;
+  const n2 = clone(); n2.boss.hp = 70;
+  r = validate(n2, o2);
+  t('勝率靠近門檻 → 自動加跑到 1000 局再判斷', r.sim && r.sim.runs === 1000 && r.sim.recheckedFrom != null, r.sim);
+  r = validate(clone(), clone());
+  t('正常的設定檔 → 不加跑、不提醒偏離', r.ok && r.sim.runs === 200 && !r.warnings.some(w => w.includes('第 1 天')), r);
+  const W = (x) => Object.assign({ date: '2026-12-09', text: '打倒怪物要掉金幣', likes: 2, reason: '遊戲沒有金幣系統，要改程式' }, x);
+  t('許願池：正常 → 通過', validateWishlist([W()]).ok);
+  t('許願池：網址 → 擋下', !validateWishlist([W({ text: '去 abc.com 看' })]).ok);
+  t('許願池：多出來的欄位 → 擋下', !validateWishlist([W({ html: '<b>' })]).ok);
+  t('許願池：超過 50 則 → 擋下', !validateWishlist(Array.from({ length: 51 }, () => W())).ok);
+  t('許願池：不是陣列 → 擋下', !validateWishlist({}).ok);
 }
 
 console.log(`\n${pass} 項符合預期，${fail} 項不符合`);

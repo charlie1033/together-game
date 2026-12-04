@@ -1,0 +1,34 @@
+# 每晚：把 AI 送到網站的提案開成 PR。用 main 上的程式檢查，提案只當資料讀。
+name: 每晚提案開 PR
+on:
+  schedule:
+    - cron: '40 16-19 * * *'   # 台灣時間 00:40～03:40，每小時試一次（AI 晚到也接得住）
+  workflow_dispatch:
+    inputs:
+      day:
+        description: '意見的日期 YYYY-MM-DD（空白 = 台灣時間的昨天）'
+        required: false
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/nightly-pr.js
+        env:
+          SITE: https://together-game.charlie10333333.workers.dev
+          PROPOSAL_TOKEN: ${{ secrets.PROPOSAL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ inputs.day }}

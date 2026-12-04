@@ -3,7 +3,7 @@
   const VIEW_W = 15, VIEW_H = 11;
   const $ = (id) => document.getElementById(id);
   const cv = $('cv'), ctx = cv.getContext('2d');
-  let CFG = null, CHANGELOG = [], S = null, tile = 32;
+  let CFG = null, CHANGELOG = [], WISHLIST = [], S = null, tile = 32;
 
   // 所有來自設定檔的文字一律用 textContent 放進畫面，不用 innerHTML
   function el(tag, cls, text) {
@@ -21,10 +21,12 @@
 
   async function boot() {
     try {
-      const [c, l] = await Promise.all([
+      const [c, l, w] = await Promise.all([
         fetch('config/game.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
         fetch('changelog.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).catch(() => []),
+        fetch('wishlist.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).catch(() => []),
       ]);
+      WISHLIST = (Array.isArray(w) ? w : []).filter(x => x && typeof x === 'object');
       CFG = c;
       CHANGELOG = (Array.isArray(l) ? l : []).filter(d => d && typeof d === 'object' && Array.isArray(d.changes));
     } catch (e) {
@@ -160,6 +162,12 @@
       for (const c of d.changes.filter(c => c && typeof c === 'object')) ul.append(el('li', '', `${String(c.text || '')}（提議：${String(c.by || '匿名')}）`));
       b.append(ul); box.append(b);
     }
+    const wbox = $('wishlist'); wbox.textContent = '';
+    if (!WISHLIST.length) { wbox.append(el('p', 'meta', '目前沒有。')); return; }
+    const ul = el('ul');
+    for (const x of WISHLIST.slice().reverse())
+      ul.append(el('li', '', `「${String(x.text || '')}」👍 ${Number(x.likes) || 0}　${String(x.reason || '')}（${String(x.date || '')}）`));
+    wbox.append(ul);
   }
 
   function entry(icon, title, meta, desc) {

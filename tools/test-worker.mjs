@@ -59,8 +59,9 @@ function makeEnv(db, jwks) {
     ASSETS: { fetch: async (req) => { assetsHits.push(new URL(req.url).pathname); return new Response('asset'); } },
   };
 }
-async function call(env, method, path, { body, cookie, origin = ORIGIN, ip = '1.2.3.4', contentType = 'application/json' } = {}) {
+async function call(env, method, path, { body, cookie, origin = ORIGIN, ip = '1.2.3.4', contentType = 'application/json', auth } = {}) {
   const headers = {};
+  if (auth) headers.authorization = 'Bearer ' + auth;
   if (ip) headers['cf-connecting-ip'] = ip;
   if (origin) headers.origin = origin;
   if (cookie) headers.cookie = cookie;
@@ -332,6 +333,52 @@ check('每天清理：舊的鹽刪掉', !db.raw.prepare("SELECT 1 FROM salts WHE
 check('每天清理：昨天的鹽也刪掉（只留今天的）', !db.raw.prepare('SELECT 1 FROM salts WHERE day = ?').get(taipeiDay(Date.now() - 86400000)));
 check('每天清理：30 天前的 IP 雜湊清空', db.raw.prepare("SELECT ip_hash FROM ideas WHERE day = '2000-01-02'").get().ip_hash === null);
 check('每天清理：今天的鹽還在', !!db.raw.prepare('SELECT 1 FROM salts WHERE day = ?').get(taipeiDay()));
+
+// 每晚流程的管理 API
+{
+  const hex = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const sha = async (x) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(x)))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const AI = hex(), BOT = hex();
+  db.raw.prepare("INSERT INTO admin_tokens (role, token_hash, created_at) VALUES ('ai', ?, 0), ('bot', ?, 0)").run(await sha(AI), await sha(BOT));
+  const y = taipeiDay(Date.now() - 86400000), today = taipeiDay();
+  const u = db.raw.prepare("SELECT id FROM users WHERE google_sub = '333'").get().id;
+  const ins = db.raw.prepare('INSERT INTO ideas (user_id, day, text, created_at, ip_hash) VALUES (?, ?, ?, 0, NULL) RETURNING id');
+  const yIdea = ins.get(u, y, '昨天的意見').id;
+  for (const sub of ['71', '72', '73', '74']) {
+    const uid = db.raw.prepare('SELECT id FROM users WHERE google_sub = ?').get(sub).id;
+    db.raw.prepare("INSERT INTO likes (idea_id, user_id, created_at, ip_hash) VALUES (?, ?, ?, 'samenet')").run(yIdea, uid, Date.now() - 86400000 + Number(sub));
+  }
+  r = await call(env, 'GET', `/api/admin/ideas?day=${y}`, { origin: null });
+  check('管理 API：沒有密鑰 → 擋下', r.status === 401, r);
+  r = await call(env, 'GET', `/api/admin/ideas?day=${y}`, { origin: null, auth: 'f'.repeat(64) });
+  check('管理 API：亂猜的密鑰 → 擋下', r.status === 401, r);
+  r = await call(env, 'GET', `/api/admin/ideas?day=${y}`, { origin: null, cookie: `__Host-sid=${c.sid}` });
+  check('管理 API：一般玩家登入 cookie 沒用', r.status === 401, r);
+  r = await call(env, 'GET', `/api/admin/ideas?day=${y}`, { origin: null, auth: AI });
+  const yi = r.data && r.data.ideas.find(i => i.text === '昨天的意見');
+  check('AI 拿得到昨天的意見，讚數一樣只算同網路前 3 個', r.status === 200 && yi && yi.likes === 3 && yi.rank >= 1, r.data);
+  check('AI 拿到的資料沒有帳號代號、IP', r.data && Object.keys(r.data.ideas[0]).sort().join() === 'likes,nickname,rank,text', r.data && r.data.ideas[0]);
+  check('AI 拿到的不含停權帳號的意見', r.data && r.data.ideas.every(i => i.text !== '停權的人的意見'));
+  r = await call(env, 'GET', `/api/admin/ideas?day=${today}`, { origin: null, auth: AI });
+  check('AI 不能拿今天（還在投票）的意見', r.status === 400, r);
+  r = await call(env, 'GET', `/api/admin/ideas?day=${y}`, { origin: null, auth: BOT });
+  check('機器人的密鑰不能拿意見', r.status === 403, r);
+  const proposal = { day: y, config: { a: 1 }, changes: [], wishlist: [], report: [] };
+  r = await call(env, 'POST', '/api/admin/proposal', { origin: null, auth: BOT, body: proposal });
+  check('機器人的密鑰不能送提案', r.status === 403, r);
+  r = await call(env, 'POST', '/api/admin/proposal', { origin: null, auth: AI, body: { ...proposal, day: today } });
+  check('提案日期不能是今天', r.status === 400, r);
+  r = await call(env, 'POST', '/api/admin/proposal', { origin: null, auth: AI, body: { ...proposal, pad: 'x'.repeat(300 * 1024) } });
+  check('超過 256KB 的提案 → 擋下', r.status === 400, r);
+  r = await call(env, 'POST', '/api/admin/proposal', { origin: null, auth: AI, body: proposal });
+  check('AI 送提案', r.status === 200, r);
+  r = await call(env, 'GET', `/api/admin/proposal?day=${y}`, { origin: null, auth: AI });
+  check('AI 的密鑰不能讀提案', r.status === 403, r);
+  r = await call(env, 'GET', `/api/admin/proposal?day=${y}`, { origin: null, auth: BOT });
+  check('機器人讀得到提案', r.status === 200 && r.data && r.data.day === y, r);
+  r = await call(env, 'GET', '/api/admin/proposal?day=2000-01-01', { origin: null, auth: BOT });
+  check('沒有提案的那天 → 404', r.status === 404, r);
+}
 
 // 其他
 r = await call(env, 'GET', '/api/nothing');

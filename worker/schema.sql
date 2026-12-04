@@ -46,3 +46,17 @@ CREATE TABLE IF NOT EXISTS salts (
   day         TEXT    PRIMARY KEY,          -- 每天一個新的鹽，隔天就刪除
   salt        TEXT    NOT NULL
 );
+
+-- 每晚流程用的密鑰（只存雜湊）。role = 'ai'：拿意見、送提案；role = 'bot'：GitHub 機器人讀提案
+CREATE TABLE IF NOT EXISTS admin_tokens (
+  role        TEXT    PRIMARY KEY,
+  token_hash  TEXT    NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+
+-- 每晚 AI 送來的提案，等 GitHub 機器人來拿
+CREATE TABLE IF NOT EXISTS proposals (
+  day         TEXT    PRIMARY KEY,          -- 意見的日期（台灣）
+  body        TEXT    NOT NULL,
+  created_at  INTEGER NOT NULL
+);

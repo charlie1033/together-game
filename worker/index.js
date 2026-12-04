@@ -15,6 +15,8 @@ const SESSION_DAYS = 30;
 const IP_KEEP_DAYS = 30;             // IP 雜湊保存 30 天
 const LIST_MAX = 200;
 const BODY_MAX = 8192;
+const PROPOSAL_MAX = 256 * 1024;      // 提案（含整份設定檔）最多 256KB
+const EXPORT_MAX = 200;               // 每晚最多交 200 則給 AI
 const COOKIE = '__Host-sid';         // __Host- 開頭：只能由這個網站自己設定，子網域改不了
 const DAY_MS = 86400000;
 const GOOGLE_ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
@@ -155,9 +157,9 @@ async function postedToday(env, user) {
   if (!user) return false;
   return !!(await env.DB.prepare('SELECT 1 FROM ideas WHERE user_id = ? AND day = ?').bind(user.id, taipeiDay()).first());
 }
-async function readJson(request) {
+async function readJson(request, max = BODY_MAX) {
   if (!(request.headers.get('content-type') || '').includes('application/json')) return null;
-  if (Number(request.headers.get('content-length') || 0) > BODY_MAX) return null;
+  if (Number(request.headers.get('content-length') || 0) > max) return null;
   if (!request.body) return null;
   // 邊讀邊算，超過上限就停，不會先把整包讀進記憶體
   const reader = request.body.getReader(); const chunks = []; let size = 0;
@@ -165,7 +167,7 @@ async function readJson(request) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > BODY_MAX) { try { await reader.cancel(); } catch { } return null; }
+    if (size > max) { try { await reader.cancel(); } catch { } return null; }
     chunks.push(value);
   }
   const buf = new Uint8Array(size); let off = 0;
@@ -295,9 +297,59 @@ async function like(request, env, user, ideaId, on) {
   return json({ ok: true });
 }
 
+// ---------- 每晚流程用的管理 API（用密鑰，不用登入） ----------
+async function adminRole(request, env) {
+  const m = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('authorization') || '');
+  if (!m) return null;
+  const row = await env.DB.prepare('SELECT role FROM admin_tokens WHERE token_hash = ?').bind(await sha256Hex(m[1])).first();
+  return row ? row.role : null;
+}
+const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+const daysAgo = (n) => taipeiDay(now() - n * DAY_MS);
+
+async function handleAdmin(request, env, url) {
+  const role = await adminRole(request, env);
+  if (!role) return fail(401, '密鑰不對。');
+  const day = url.searchParams.get('day');
+  const path = url.pathname, method = request.method;
+
+  // AI：拿某一天（已經結束的那天）讚數前 200 的意見。只有文字、讚數、暱稱，沒有帳號代號和 IP
+  if (path === '/api/admin/ideas' && method === 'GET' && role === 'ai') {
+    if (!isDay(day) || day >= taipeiDay() || day < daysAgo(7)) return fail(400, '只能拿過去 7 天內、已經結束的那一天。');
+    const { results } = await env.DB.prepare(
+      `${COUNTED}
+       SELECT i.text, u.nickname,
+              (SELECT COUNT(*) FROM likes l JOIN ok ON ok.user_id = l.user_id AND ok.ip_hash = l.ip_hash WHERE l.idea_id = i.id) AS likes
+       FROM ideas i JOIN users u ON u.id = i.user_id
+       WHERE i.day = ? AND u.banned = 0
+       ORDER BY likes DESC, i.created_at ASC LIMIT ?`).bind(day, day, EXPORT_MAX).all();
+    return json({ day, ideas: results.map((r, i) => ({ rank: i + 1, text: r.text, likes: r.likes, nickname: r.nickname })) });
+  }
+
+  // AI：送提案。這裡只檢查大小和格式，真正的檢查在 GitHub 上用 main 的程式跑
+  if (path === '/api/admin/proposal' && method === 'POST' && role === 'ai') {
+    const body = await readJson(request, PROPOSAL_MAX);
+    if (!body || !isDay(body.day) || body.day >= taipeiDay() || body.day < daysAgo(2)) return fail(400, '提案格式不對（day 要是昨天或前天）。');
+    if (!body.config || typeof body.config !== 'object' || !Array.isArray(body.changes) || !Array.isArray(body.wishlist)) return fail(400, '提案缺少 config、changes 或 wishlist。');
+    await env.DB.prepare('INSERT OR REPLACE INTO proposals (day, body, created_at) VALUES (?, ?, ?)').bind(body.day, JSON.stringify(body), now()).run();
+    return json({ ok: true, day: body.day });
+  }
+
+  // GitHub 機器人：讀提案
+  if (path === '/api/admin/proposal' && method === 'GET' && role === 'bot') {
+    if (!isDay(day)) return fail(400, '要指定 day。');
+    const row = await env.DB.prepare('SELECT body FROM proposals WHERE day = ?').bind(day).first();
+    if (!row) return fail(404, '這天沒有提案。');
+    return new Response(row.body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  }
+  return fail(403, '這把密鑰不能做這件事。');
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const method = request.method;
+  // 管理 API 不用 cookie，用密鑰，所以不受跨站請求影響，也不檢查來源
+  if (url.pathname.startsWith('/api/admin/')) return handleAdmin(request, env, url);
   // 擋跨站請求：會改資料的請求，一定要從自己的網站送出
   if (method !== 'GET') {
     const origin = request.headers.get('origin');
@@ -333,6 +385,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM salts WHERE day < ?').bind(taipeiDay(t)),
     env.DB.prepare('UPDATE ideas SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?').bind(t - IP_KEEP_DAYS * DAY_MS),
     env.DB.prepare('UPDATE likes SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?').bind(t - IP_KEEP_DAYS * DAY_MS),
+    env.DB.prepare('DELETE FROM proposals WHERE created_at < ?').bind(t - 30 * DAY_MS),
   ]);
 }
 

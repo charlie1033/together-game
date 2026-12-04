@@ -1,0 +1,89 @@
+{
+  "title": "一起做遊戲",
+  "texts": {
+    "intro": "你掉進了一個每天晚上都會被改掉的地下城。",
+    "win": "洞窟老大倒下了，你贏了！明天這裡會變成什麼樣子？",
+    "lose": "你倒下了。明天的地下城會不一樣。"
+  },
+  "player": {
+    "name": "冒險者",
+    "icon": "🧙",
+    "hp": 30,
+    "atk": 3,
+    "def": 0,
+    "invSize": 5,
+    "levelUp": { "xpPerLevel": 10, "hp": 4, "atk": 1, "def": 0 }
+  },
+  "floors": {
+    "count": 5,
+    "width": 32,
+    "height": 20,
+    "roomsMin": 5,
+    "roomsMax": 7,
+    "monstersPerFloor": 4,
+    "itemsPerFloor": 3,
+    "sight": 5
+  },
+  "monsters": [
+    { "id": "rat", "name": "地洞鼠", "icon": "🐀", "description": "什麼都咬，包括你的鞋。",
+      "hp": 4, "atk": 2, "def": 0, "xp": 2, "behavior": "chase", "abilities": {},
+      "minFloor": 1, "maxFloor": 3, "weight": 40 },
+    { "id": "bat", "name": "洞穴蝙蝠", "icon": "🦇", "description": "飛得很快，但很怕痛。",
+      "hp": 3, "atk": 1, "def": 0, "xp": 2, "behavior": "wander", "abilities": { "fast": 1 },
+      "minFloor": 1, "maxFloor": 4, "weight": 30 },
+    { "id": "snail", "name": "黏黏蝸牛", "icon": "🐌", "description": "很慢，但傷口會自己長回來。",
+      "hp": 8, "atk": 1, "def": 2, "xp": 3, "behavior": "sleeper", "abilities": { "regen": 1 },
+      "minFloor": 1, "maxFloor": 5, "weight": 20 },
+    { "id": "spider", "name": "毒蜘蛛", "icon": "🕷️", "description": "咬一口會痛好幾回合。",
+      "hp": 6, "atk": 2, "def": 0, "xp": 4, "behavior": "chase", "abilities": { "poison": 1 },
+      "minFloor": 2, "maxFloor": 5, "weight": 25 },
+    { "id": "shroom", "name": "爆爆菇", "icon": "🍄", "description": "被打倒時會炸開，小心。",
+      "hp": 5, "atk": 1, "def": 0, "xp": 4, "behavior": "sleeper", "abilities": { "explode": 4 },
+      "minFloor": 2, "maxFloor": 5, "weight": 20 },
+    { "id": "hedgehog", "name": "刺刺蝟", "icon": "🦔", "description": "打它，你自己也會痛。",
+      "hp": 9, "atk": 2, "def": 1, "xp": 5, "behavior": "wander", "abilities": { "thorns": 1 },
+      "minFloor": 2, "maxFloor": 5, "weight": 15 },
+    { "id": "germ", "name": "分裂菌", "icon": "🦠", "description": "打倒一隻，會變兩隻。",
+      "hp": 6, "atk": 2, "def": 0, "xp": 3, "behavior": "chase", "abilities": { "split": 2 },
+      "minFloor": 3, "maxFloor": 5, "weight": 15 },
+    { "id": "skeleton", "name": "骷髏兵", "icon": "💀", "description": "不怕痛，也不會累。",
+      "hp": 12, "atk": 4, "def": 2, "xp": 7, "behavior": "chase", "abilities": {},
+      "minFloor": 3, "maxFloor": 5, "weight": 20 },
+    { "id": "ghost", "name": "怯怯鬼", "icon": "👻", "description": "受傷就逃跑，還會吸你的血。",
+      "hp": 10, "atk": 3, "def": 0, "xp": 6, "behavior": "coward", "abilities": { "lifesteal": 50 },
+      "minFloor": 3, "maxFloor": 5, "weight": 15 },
+    { "id": "snake", "name": "洞穴蛇", "icon": "🐍", "description": "安靜地等你經過。",
+      "hp": 10, "atk": 4, "def": 1, "xp": 7, "behavior": "sleeper", "abilities": { "poison": 2 },
+      "minFloor": 4, "maxFloor": 5, "weight": 15 }
+  ],
+  "boss": {
+    "id": "boss", "name": "洞窟老大", "icon": "🐲", "description": "整個地下城最大隻的，脾氣也最差。",
+    "hp": 45, "atk": 5, "def": 2, "xp": 0, "behavior": "guard", "abilities": { "regen": 1 }
+  },
+  "items": [
+    { "id": "apple", "name": "蘋果", "icon": "🍎", "description": "回 6 點血。",
+      "use": "instant", "effects": { "heal": 6 }, "minFloor": 1, "weight": 30 },
+    { "id": "potion", "name": "紅色藥水", "icon": "🧪", "description": "存著，危險時喝。回 20 點血。",
+      "use": "carry", "effects": { "heal": 20 }, "minFloor": 1, "weight": 20 },
+    { "id": "dagger", "name": "磨亮的刀", "icon": "🗡️", "description": "攻擊 +1。",
+      "use": "instant", "effects": { "atk": 1 }, "minFloor": 1, "weight": 10 },
+    { "id": "shield", "name": "舊木盾", "icon": "🛡️", "description": "防禦 +1。",
+      "use": "instant", "effects": { "def": 1 }, "minFloor": 2, "weight": 8 },
+    { "id": "heart", "name": "小紅心", "icon": "❤️", "description": "血量上限 +5。",
+      "use": "instant", "effects": { "maxHp": 5 }, "minFloor": 1, "weight": 8 },
+    { "id": "herb", "name": "解毒草", "icon": "🌿", "description": "解除中毒，順便回 3 點血。",
+      "use": "carry", "effects": { "cure": 1, "heal": 3 }, "minFloor": 2, "weight": 12 },
+    { "id": "bomb", "name": "小炸彈", "icon": "💣", "description": "炸周圍兩格內所有怪物 10 點。",
+      "use": "carry", "effects": { "bomb": 10 }, "minFloor": 2, "weight": 8 },
+    { "id": "scroll", "name": "亂跳捲軸", "icon": "🌀", "description": "把你傳送到這層的隨機位置。",
+      "use": "carry", "effects": { "teleport": 1 }, "minFloor": 1, "weight": 6 }
+  ],
+  "traps": [
+    { "id": "spikes", "name": "尖刺陷阱", "icon": "🔺", "description": "踩到會痛。",
+      "effect": "damage", "value": 3, "hidden": true, "oneShot": false, "perFloor": 2 },
+    { "id": "fountain", "name": "泉水", "icon": "⛲", "description": "喝一口，回 8 點血。",
+      "effect": "heal", "value": 8, "hidden": false, "oneShot": true, "perFloor": 1 },
+    { "id": "gas", "name": "毒氣孔", "icon": "☁️", "description": "咳咳，吸到毒氣了。",
+      "effect": "poison", "value": 1, "hidden": true, "oneShot": true, "perFloor": 1 }
+  ]
+}

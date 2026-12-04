@@ -30,7 +30,7 @@
   },
   "counts": { "monsters": [3, 30], "items": [2, 20], "traps": [0, 8] },
   "nightly": { "maxAdded": 3, "maxRemoved": 1, "maxTouched": 6, "maxFieldsPerEntity": 3, "maxRelativeChange": 0.5, "minAbsoluteStep": 2 },
-  "simulation": { "runs": 200, "turnLimit": 4000, "winRate": [0.2, 0.9], "maxStuckRate": 0.02, "warnWinRateShift": 0.2 },
+  "simulation": { "runs": 200, "turnLimit": 4000, "winRate": [0.2, 0.9], "maxStuckRate": 0.02, "warnWinRateShift": 0.2, "maxDriftFromBaseline": 0.15, "recheckMargin": 0.05, "recheckRuns": 1000 },
   "icons": [
     "🧙", "🧝", "🦸", "🧚", "🥷",
     "🐀", "🦇", "🐌", "🕷️", "🍄", "🦔", "🦠", "💀", "👻", "🐍", "🦂", "🐸", "🐢", "🦎", "🐙", "🦑",
