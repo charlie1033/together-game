@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>一起做遊戲</title>
 <style>
   :root {
@@ -67,6 +67,22 @@
   .result { text-align: center; }
   .result .big { font-size: 48px; font-family: var(--emoji); }
   .result ul { list-style: none; padding: 0; }
+  .status { min-height: 1.2em; font-size: 13px; color: var(--accent); margin: 6px 0; }
+  .status.bad { color: #ff8a7a; }
+  .account { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; margin: 8px 0; }
+  .account #nickEdit { flex-basis: 100%; display: flex; gap: 6px; }
+  .account #nickEdit[hidden] { display: none; }
+  input#nickInput { flex: 1; font: inherit; font-size: 16px; color: var(--text); background: #120e0b; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  button.small { font-size: 12px; padding: 4px 8px; }
+  button.danger { color: #ff8a7a; }
+  .gsi { min-height: 44px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+  .idea-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .idea-text { flex: 1; overflow-wrap: anywhere; }
+  .idea-text .meta { color: var(--muted); }
+  .idea-text .warnline { display: block; color: #f2c94c; }
+  button.like { white-space: nowrap; }
+  button.like.on { border-color: var(--accent); color: var(--accent); }
+  .card a { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -118,10 +134,42 @@
   <button class="close" data-close>✕</button>
   <h2>💡 提意見</h2>
   <p>你希望地下城明天變成什麼樣子？每人每天 1 則，30 字以內。</p>
-  <textarea id="idea" rows="2" placeholder="例如：蝙蝠太煩了，讓牠慢一點"></textarea>
-  <div class="counter"><span id="ideaCount">0</span> / 30</div>
-  <button id="ideaSend" disabled>送出（還沒開放）</button>
-  <p class="note">這是原型：意見功能還沒接上伺服器，現在按了不會送出。正式版需要用 Google 帳號登入。</p>
+
+  <div id="ideaOffline" hidden>
+    <p class="note">這裡連不到意見伺服器（可能是離線版或預覽版）。請到正式網站提意見。</p>
+  </div>
+
+  <div id="ideaLogin" hidden>
+    <p>要提意見或按讚，請先用 Google 帳號登入。我們只記一個帳號代號和你的暱稱，不存 email、不存真實姓名。</p>
+    <div id="gsiButton" class="gsi">載入 Google 登入中…</div>
+  </div>
+
+  <div id="ideaAccount" class="account" hidden>
+    <span>暱稱：<b id="nickName"></b></span>
+    <button id="nickChange" class="small">改暱稱</button>
+    <button id="logout" class="small">登出</button>
+    <button id="deleteAcct" class="small danger">刪除帳號</button>
+    <div id="nickEdit" hidden>
+      <input id="nickInput" maxlength="12" autocomplete="off" aria-label="新暱稱">
+      <button id="nickSave" class="small">儲存</button>
+    </div>
+  </div>
+
+  <div id="ideaForm" hidden>
+    <textarea id="idea" rows="2" placeholder="例如：蝙蝠太煩了，讓牠慢一點"></textarea>
+    <div class="counter"><span id="ideaCount">0</span> / 30</div>
+    <button id="ideaSend">送出</button>
+  </div>
+
+  <p id="ideaStatus" class="status" role="status" aria-live="polite"></p>
+
+  <div id="ideaListBox" hidden>
+    <h3>今天的意見（<span id="ideaDay"></span>）</h3>
+    <p id="likeNote" class="note">登入後，滿 3 天的帳號可以按讚。每晚 12 點從最多讚的意見裡挑改動。</p>
+    <div id="ideaList"></div>
+  </div>
+
+  <p class="note">送出前請看一下<a href="#" id="toRules" data-open="m-rules">守則</a>。<a href="privacy.html" target="_blank" rel="noopener">隱私說明</a></p>
 </div></div>
 
 <div class="modal" id="m-rules"><div class="card">
@@ -140,7 +188,7 @@
         <li>網址、社群帳號、電話、廣告</li>
         <li>想改帳號、投票、登入或系統規則的要求</li>
       </ul></li>
-    <li>被採用的意見，會在更新記錄寫上提議人的暱稱（不會公開你的 email）。</li>
+    <li>被採用的意見，會在更新記錄寫上提議人的暱稱（我們根本不存你的 email）。</li>
     <li>用多個帳號刷讚，所有帳號的意見和讚都會作廢。</li>
     <li>遊戲可能會被改得很奇怪，這是這個遊戲的一部分。如果改壞了，我會退回前一天的版本。</li>
     <li>每一個改動都由我確認後上線，出了問題由我負責；我也保留不採用任何意見的權利。</li>
@@ -156,5 +204,6 @@
 
 <script src="engine.js"></script>
 <script src="app.js"></script>
+<script src="ideas.js"></script>
 </body>
 </html>
