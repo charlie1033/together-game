@@ -9,6 +9,8 @@ const { simulate } = require('./bot.js');
 
 const LIMITS = JSON.parse(fs.readFileSync(path.join(__dirname, 'limits.json'), 'utf8'));
 const MAX_FILE_BYTES = 64 * 1024;
+// 第 1 天的設定檔，凍結起來當基準：每晚除了跟昨天比，也跟第 1 天比，抓「一點一點變難」
+const BASELINE = JSON.parse(fs.readFileSync(path.join(__dirname, 'baseline.json'), 'utf8'));
 
 const KEYS = {
   top: ['title', 'texts', 'player', 'floors', 'monsters', 'boss', 'items', 'traps'],
@@ -22,39 +24,12 @@ const KEYS = {
   trap: ['id', 'name', 'icon', 'description', 'effect', 'value', 'hidden', 'oneShot', 'perFloor'],
 };
 
-// 文字白名單：只允許中文、注音、英文字母、數字、一般空白和少數標點。
-// 不在名單裡的一律擋（不可見字元、雙向覆寫、西里爾字母假冒、組合符號、點字空白……）
-const ALLOWED_CHARS = /^[\p{Script=Han}\p{Script=Bopomofo}A-Za-z0-9 ，。、！？：；「」『』（）—…～·・,.!?:;'"()+\-%/~]*$/u;
-const DOTS = /[。．｡・·]/g;
-const URLISH = /(:\/\/|https?|www|\.[a-z]{2,})/i;
-const CODEISH = /[<>{}[\]`$\\|]/;
-const CN_DIGITS = { '〇': '0', '零': '0', '一': '1', '二': '2', '三': '3', '四': '4', '五': '5', '六': '6', '七': '7', '八': '8', '九': '9' };
-const CONTACT_WORDS = /(@|\b(line|ig|insta(gram)?|discord|telegram|tg|wechat|fb|facebook|youtube|yt|tiktok|twitch|dc)\b|賴|微信|臉書|抖音|私訊|加我)/i;
+const { makeChecker } = require('./textcheck.js');
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const stripVs = (s) => String(s).replace(/️/g, '');
 const ICONS = new Set(LIMITS.icons.map(stripVs));
-const BLOCKED = LIMITS.blockedWords.map(w => w.normalize('NFKC').toLowerCase());
-
-// 回傳問題描述；沒問題回傳 null
-function checkText(v, max) {
-  if (typeof v !== 'string' || !v.trim()) return '必須是非空白文字';
-  if ([...v].length > max) return `超過 ${max} 字`;
-  const n = v.normalize('NFKC');
-  if (!ALLOWED_CHARS.test(n)) {
-    const bad = [...n].find(ch => !ALLOWED_CHARS.test(ch));
-    return `含有不允許的字元 U+${bad.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
-  }
-  const dotted = n.replace(DOTS, '.');
-  if (URLISH.test(dotted)) return '疑似含網址';
-  if (CODEISH.test(n)) return '含有程式符號';
-  const digits = [...n].map(ch => CN_DIGITS[ch] || ch).join('').replace(/[\s\-_.()（）,，、]/g, '');
-  if (/\d{6,}/.test(digits)) return '疑似含電話或帳號（長串數字）';
-  if (CONTACT_WORDS.test(n)) return '疑似含聯絡方式';
-  const flat = n.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
-  for (const w of BLOCKED) if (flat.includes(w)) return `含有禁用詞「${w}」`;
-  return null;
-}
+const checkText = makeChecker(LIMITS.blockedWords);
 
 function validate(cfg, old, opts) {
   opts = opts || {};
@@ -214,17 +189,30 @@ function validate(cfg, old, opts) {
   let sim = null;
   if (!errors.length) {
     const S = LIMITS.simulation;
+    const pct = (x) => (x * 100).toFixed(1) + '%';
+    const nearEdge = (x) => Math.abs(x - S.winRate[0]) < S.recheckMargin || Math.abs(x - S.winRate[1]) < S.recheckMargin;
     sim = simulate(cfg, S.runs, S.turnLimit);
+    // 200 局有雜訊（同一份設定換種子可以差 9 個百分點）：靠近門檻時加跑到 1000 局再判斷
+    if (!sim.crashes.length && nearEdge(sim.winRate)) {
+      const first = sim.winRate;
+      sim = simulate(cfg, S.recheckRuns, S.turnLimit);
+      sim.recheckedFrom = first;
+      warnings.push(`勝率 ${pct(first)} 靠近門檻，加跑到 ${S.recheckRuns} 局：${pct(sim.winRate)}`);
+    }
     if (sim.crashes.length) err(`模擬時當機 ${sim.crashes.length} 次：${sim.crashes[0].error}`);
     if (sim.stuckRate > S.maxStuckRate) err(`有 ${(sim.stuckRate * 100).toFixed(1)}% 的局卡住打不完`);
     if (sim.winRate < S.winRate[0] || sim.winRate > S.winRate[1])
-      err(`電腦玩家勝率 ${(sim.winRate * 100).toFixed(1)}%，超出 ${S.winRate[0] * 100}%～${S.winRate[1] * 100}%`);
+      err(`電腦玩家勝率 ${pct(sim.winRate)}，超出 ${S.winRate[0] * 100}%～${S.winRate[1] * 100}%`);
     if (old) {
-      const before = simulate(old, S.runs, S.turnLimit);
+      const before = simulate(old, sim.runs, S.turnLimit);
       sim.previousWinRate = before.winRate;
       if (Math.abs(sim.winRate - before.winRate) > S.warnWinRateShift)
         warnings.push(`勝率變化很大：${(before.winRate * 100).toFixed(0)}% → ${(sim.winRate * 100).toFixed(0)}%`);
     }
+    const base = simulate(BASELINE, sim.runs, S.turnLimit);
+    sim.baselineWinRate = base.winRate;
+    if (Math.abs(sim.winRate - base.winRate) > S.maxDriftFromBaseline)
+      warnings.push(`跟第 1 天比，勝率差太多：${pct(base.winRate)} → ${pct(sim.winRate)}（超過 ${S.maxDriftFromBaseline * 100} 個百分點），遊戲可能已經${sim.winRate < base.winRate ? '太難' : '太簡單'}了`);
   }
 
   return { ok: errors.length === 0, errors, warnings, diff, sim };
@@ -295,7 +283,25 @@ function validateChangelog(log) {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { validate, validateChangelog, compare, checkText };
+// 許願池：玩家想要、但要改遊戲程式才做得到的意見（AI 不能改程式，留給營運者）
+const WISHLIST_MAX = 50;
+function validateWishlist(list) {
+  const errors = [];
+  if (!Array.isArray(list)) return { ok: false, errors: ['許願池必須是陣列'] };
+  if (list.length > WISHLIST_MAX) errors.push(`許願池最多 ${WISHLIST_MAX} 則，現在 ${list.length} 則`);
+  list.forEach((w, i) => {
+    const label = `許願池第 ${i + 1} 則`;
+    if (!isObj(w)) { errors.push(`${label} 必須是物件`); return; }
+    for (const k of Object.keys(w)) if (!['date', 'text', 'likes', 'reason'].includes(k)) errors.push(`${label} 有不允許的欄位「${k}」`);
+    if (typeof w.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(w.date)) errors.push(`${label} date 格式必須是 YYYY-MM-DD`);
+    if (!Number.isInteger(w.likes) || w.likes < 0 || w.likes > 100000) errors.push(`${label} likes 必須是 0 以上的整數`);
+    const t = checkText(w.text, 30); if (t) errors.push(`${label} text ${t}`);
+    const r = checkText(w.reason, LIMITS.text.longTextMax); if (r) errors.push(`${label} reason ${r}`);
+  });
+  return { ok: errors.length === 0, errors };
+}
+
+module.exports = { validate, validateChangelog, validateWishlist, compare, checkText, readConfig, WISHLIST_MAX };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
@@ -303,7 +309,8 @@ if (require.main === module) {
   const firstDay = args.includes('--first-day');
   const logIdx = args.indexOf('--changelog');
   const logFile = logIdx >= 0 ? args[logIdx + 1] : null;
-  const files = args.filter((a, i) => !a.startsWith('--') && !(logIdx >= 0 && i === logIdx + 1));
+  const wishIdx = args.indexOf('--wishlist');
+  const files = args.filter((a, i) => !a.startsWith('--') && !(logIdx >= 0 && i === logIdx + 1) && !(wishIdx >= 0 && i === wishIdx + 1));
   if (!files.length) {
     console.error('用法：node tools/validate.js <新設定檔.json> <昨天的設定檔.json> [--changelog changelog.json] [--json]');
     console.error('      第一天沒有昨天的版本：node tools/validate.js <設定檔.json> --first-day');
@@ -312,6 +319,12 @@ if (require.main === module) {
   let result;
   try {
     result = validate(readConfig(files[0]), files[1] ? readConfig(files[1]) : null, { firstDay });
+    const wIdx = args.indexOf('--wishlist');
+    if (wIdx >= 0) {
+      const wr = validateWishlist(readConfig(args[wIdx + 1]));
+      result.errors.push(...wr.errors);
+      result.ok = result.ok && wr.ok;
+    }
     if (logFile) {
       const lr = validateChangelog(readConfig(logFile));
       result.errors.push(...lr.errors.map(e => '更新記錄：' + e));
@@ -327,7 +340,7 @@ if (require.main === module) {
     for (const w of result.warnings) console.log('  ⚠ ' + w);
     if (result.diff) console.log(`  改動：新增 ${result.diff.added.length}、刪除 ${result.diff.removed.length}、動到 ${result.diff.touched.join('、') || '無'}`);
     if (result.sim) console.log(`  模擬 ${result.sim.runs} 局：電腦勝率 ${(result.sim.winRate * 100).toFixed(1)}%` +
-      (result.sim.previousWinRate != null ? `（昨天 ${(result.sim.previousWinRate * 100).toFixed(1)}%）` : '') +
+      (result.sim.previousWinRate != null ? `（昨天 ${(result.sim.previousWinRate * 100).toFixed(1)}%，第 1 天 ${(result.sim.baselineWinRate * 100).toFixed(1)}%）` : '') +
       `、平均到第 ${result.sim.avgFloor.toFixed(1)} 層、卡住 ${result.sim.stuck} 局、當機 ${result.sim.crashes.length} 次`);
   }
   process.exit(result.ok ? 0 : 1);
