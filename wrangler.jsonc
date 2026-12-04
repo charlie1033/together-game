@@ -1,0 +1,8 @@
+{
+  // Cloudflare Workers 設定：只把 game/ 資料夾放上網，tools/ 和 docs/ 不會公開
+  "name": "together-game",
+  "compatibility_date": "2026-12-04",
+  "assets": {
+    "directory": "./game"
+  }
+}
